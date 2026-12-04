@@ -12,6 +12,8 @@ MODELS_DIR = BASE / "models"
 VIDEOS_DIR = BASE / "videos"
 MODELS_DIR.mkdir(exist_ok=True)
 VIDEOS_DIR.mkdir(exist_ok=True)
+SUBTITLES_DIR = BASE / "subtitles"
+SUBTITLES_DIR.mkdir(exist_ok=True)
 
 PAD = 0.3  # seconds to keep each subtitle after the last word
 PATTERNS = ["config.json", "preprocessor_config.json",
@@ -67,7 +69,7 @@ def transcribe_video(video, model_name="medium.en", log=print, progress=None):
         if progress and info.duration:
             progress(min(seg.end / info.duration, 1.0))
 
-    out_dir = MODELS_DIR / model_name
+    out_dir = SUBTITLES_DIR / model_name
     out_dir.mkdir(parents=True, exist_ok=True)
     out = out_dir / (Path(video).stem + ".srt")
     with open(out, "w", encoding="utf-8") as f:
