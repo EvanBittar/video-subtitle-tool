@@ -4,3 +4,5 @@
 *.srt
 __pycache__/
 venv/
+models/
+videos/
