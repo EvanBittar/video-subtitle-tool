@@ -25,15 +25,23 @@ def fmt(t):
     ms = int((t - int(t)) * 1000)
     return f"{h:02}:{m:02}:{s:02},{ms:03}"
 
+_MODEL_CACHE = {}
+
 
 def get_model(name, log=print):
+    if name in _MODEL_CACHE:
+        return _MODEL_CACHE[name]
+    _MODEL_CACHE[name] = _load_model(name, log)
+    return _MODEL_CACHE[name]
+
+
+def _load_model(name, log=print):
     target = MODELS_DIR / name
     if (target / "model.bin").exists():
         log(f"Model '{name}' found in models folder.")
     else:
         repo = f"Systran/faster-whisper-{name}"
         try:
-            # already downloaded before? copy it from the cache (no internet)
             cache_path = snapshot_download(repo, allow_patterns=PATTERNS, local_files_only=True)
             log(f"Copying model '{name}' from cache into models folder...")
             target.mkdir(parents=True, exist_ok=True)

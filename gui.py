@@ -9,11 +9,11 @@ from PySide6.QtCore import QThread, Signal
 from PySide6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QComboBox, QProgressBar, QPlainTextEdit, QFileDialog, QMessageBox,
-    QGroupBox, QLineEdit, QCheckBox,
+    QGroupBox, QCheckBox,
 )
 
 from transcribe import transcribe_video, VIDEOS_DIR
-from shorts import make_short, SHORTS_DIR
+from shorts import make_short, parse_list, SHORTS_DIR
 
 VIDEO_FILTER = "Video / audio (*.mp4 *.mov *.mkv *.avi *.webm *.m4v *.mp3 *.wav *.m4a);;All files (*.*)"
 MODELS = ["medium.en", "small.en", "base.en", "medium", "small"]
@@ -27,7 +27,7 @@ def mmss(seconds):
 class Worker(QThread):
     log = Signal(str)
     progress = Signal(int, str)
-    done = Signal(str, str)      # message, folder to open
+    done = Signal(str, str)
     failed = Signal(str)
 
     def __init__(self, job):
@@ -57,7 +57,7 @@ class App(QWidget):
     def __init__(self):
         super().__init__()
         self.setWindowTitle("Video Subtitle Tool")
-        self.resize(620, 640)
+        self.resize(660, 760)
         self.video = None
         self.out_folder = None
         self.worker = None
@@ -87,26 +87,23 @@ class App(QWidget):
         layout.addWidget(self.start_btn)
 
         # ---------- Shorts box ----------
-        box = QGroupBox("Make a Short (vertical 9:16, blurred background)")
+        box = QGroupBox("Make Shorts (vertical 9:16, blurred background)")
         box_layout = QVBoxLayout(box)
-        times = QHBoxLayout()
-        times.addWidget(QLabel("Start:"))
-        self.start_edit = QLineEdit("00:00:00")
-        self.start_edit.setFixedWidth(90)
-        times.addWidget(self.start_edit)
-        times.addWidget(QLabel("End:"))
-        self.end_edit = QLineEdit("00:01:00")
-        self.end_edit.setFixedWidth(90)
-        times.addWidget(self.end_edit)
-        times.addWidget(QLabel("(HH:MM:SS)"))
-        times.addStretch()
-        box_layout.addLayout(times)
-        self.subs_check = QCheckBox("Also create subtitles for the short")
+        box_layout.addWidget(QLabel("One short per line:  start-end | name   (name is optional)"))
+        self.list_edit = QPlainTextEdit()
+        self.list_edit.setPlaceholderText(
+            "00:12:30-00:13:20 | Why I started trading\n"
+            "00:25:10-00:26:05 | My biggest mistake\n"
+            "00:41:00-00:41:45"
+        )
+        self.list_edit.setFixedHeight(110)
+        box_layout.addWidget(self.list_edit)
+        self.subs_check = QCheckBox("Also create subtitles for each short")
         self.subs_check.setChecked(True)
         box_layout.addWidget(self.subs_check)
-        self.short_btn = QPushButton("Create short")
+        self.short_btn = QPushButton("Create all shorts")
         self.short_btn.setEnabled(False)
-        self.short_btn.clicked.connect(self.start_short)
+        self.short_btn.clicked.connect(self.start_shorts)
         box_layout.addWidget(self.short_btn)
         layout.addWidget(box)
 
@@ -145,7 +142,7 @@ class App(QWidget):
         self.set_busy(True)
         self.status.setText("Working...")
         if indeterminate:
-            self.bar.setRange(0, 0)      # moving bar while ffmpeg cuts
+            self.bar.setRange(0, 0)
         else:
             self.bar.setRange(0, 100)
             self.bar.setValue(0)
@@ -176,20 +173,33 @@ class App(QWidget):
 
         self.run_job(job)
 
-    def start_short(self):
+    def start_shorts(self):
+        try:
+            items = parse_list(self.list_edit.toPlainText())
+        except ValueError as e:
+            QMessageBox.warning(self, "Check your list", str(e))
+            return
+        if not items:
+            QMessageBox.warning(self, "Empty list", "Write at least one line, for example:\n00:12:30-00:13:20 | My short")
+            return
+
         video, model = self.video, self.model.currentText()
-        start, end = self.start_edit.text(), self.end_edit.text()
         with_subs = self.subs_check.isChecked()
 
         def job(log, progress):
-            log("Cutting the short with ffmpeg...")
-            short = make_short(video, start, end)
-            log(f"Short saved: {short}")
-            msg = f"Short saved:\n{short}"
-            if with_subs:
-                srt = transcribe_video(short, model, log=log, progress=progress)
-                msg += f"\n\nSubtitles:\n{srt}"
-            return msg, SHORTS_DIR
+            total = len(items)
+            made = []
+            for i, (start, end, name) in enumerate(items):
+                log(f"--- Short {i + 1} of {total} ---")
+                short = make_short(video, start, end, name, index=i + 1)
+                made.append(short.name)
+                log(f"Short saved: {short}")
+                if with_subs:
+                    transcribe_video(short, model, log=log,
+                                     progress=lambda f, i=i: progress((i + f) / total))
+                else:
+                    progress((i + 1) / total)
+            return f"{total} short(s) created:\n" + "\n".join(made), SHORTS_DIR
 
         self.run_job(job, indeterminate=True)
 
